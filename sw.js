@@ -1,6 +1,6 @@
 /* Zählerbuch: macht die App offline nutzbar.
    Bei jeder Änderung an einer Datei VERSION erhöhen, sonst sehen Geräte weiter die alte Fassung. */
-const VERSION='zaehlerbuch-1';
+const VERSION='zaehlerbuch-2';
 const SHELL=['./','app.js','style.css','manifest.webmanifest','lib/jspdf.umd.min.js','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png',
   ...[400,500,600,700,800].map(w=>'fonts/barlow-'+w+'.woff2')];
 const load=async(c,u)=>{const r=await fetch(u,{cache:'reload'});if(!r.ok)throw new Error(u);await c.put(u,r)};

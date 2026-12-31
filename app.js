@@ -456,20 +456,24 @@ $('tariffs').addEventListener('click',ev=>{
 
 /* ---------- Speicher: nur auf diesem Gerät ---------- */
 const LK='zaehlerbuch-v1',MK='zaehlerbuch-sicherung',UK='zaehlerbuch-vorher',ready=true;
+let deleted={},settingsSaved='';
 const own=()=>demo?[]:entries; // Beispielwerte werden nie gespeichert
 function localLoad(){
   let raw=null;
-  try{raw=localStorage.getItem(LK);const d=JSON.parse(raw||'null');if(d){entries=clean(d.entries).list;useSettings(d.settings||{})}}
+  try{raw=localStorage.getItem(LK);const d=JSON.parse(raw||'null');if(d)take(d)}
   catch(e){try{if(raw)localStorage.setItem(LK+'-defekt',raw)}catch(x){}}
 }
+/* Fassung 1 kannte noch keinen Zeitpunkt für die Einstellungen: gespeicherte gelten als alt, aber vorhanden */
+const OLD='2000-01-01T00:00:00.000Z';
+function take(d){entries=clean(d.entries).list;deleted=cleanDel(d.deleted);useSettings(d.settings||{});settingsSaved=isoT(d.settingsSaved)||(d.settings?OLD:'')}
 function localSave(){
-  localStorage.setItem(LK,JSON.stringify({entries:own(),settings}));
+  localStorage.setItem(LK,JSON.stringify({entries:own(),settings,settingsSaved,deleted}));changed();
   const m=meta();if(!m.dirty){m.dirty=true;setMeta(m)}
   backupState();
 }
 async function save(){localSave()}
-async function remove(){localSave()}
-async function saveSettings(){localSave()}
+async function remove(id){deleted[id]=new Date().toISOString();localSave()}
+async function saveSettings(){settingsSaved=new Date().toISOString();localSave()}
 function meta(){try{return JSON.parse(localStorage.getItem(MK)||'null')||{}}catch(e){return{}}}
 function setMeta(m){try{localStorage.setItem(MK,JSON.stringify(m))}catch(e){}}
 
@@ -495,6 +499,8 @@ function tapToShare(file){return new Promise((res,rej)=>{
 const sayB=(m,ok)=>say(m,ok,'bMsg');
 const validDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&isFinite(day0(s))&&isoD(day0(s))===s;
 const okNum=v=>typeof v==='number'&&isFinite(v)&&v>=0;
+const isoT=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s)?s:'';
+const cleanDel=d=>Object.fromEntries(Object.entries(d&&typeof d==='object'?d:{}).filter(([k,v])=>{const m=/^([a-z]+)-(\d{4}-\d\d-\d\d)(-wechsel)?$/.exec(k);return m&&Object.hasOwn(TYPES,m[1])&&validDay(m[2])&&isoT(v)}));
 /* Übernimmt nur, was die App versteht. Die Kennung entsteht immer neu aus Zähler und Datum. */
 function clean(L){
   const by=new Map();let bad=0;
@@ -503,19 +509,20 @@ function clean(L){
     if(!T_||T_.all||!validDay(e.date)||!okNum(e.value)||(e.swap&&!T_.swap)){bad++;continue}
     const r={id:e.type+'-'+e.date+(e.swap?'-wechsel':''),type:e.type,date:e.date,value:e.value};
     if(e.swap){r.swap=true;if(okNum(e.old))r.old=e.old}
-    if(typeof e.saved==='string')r.saved=e.saved.slice(0,30);
+    if(isoT(e.saved))r.saved=e.saved;
     by.set(r.id,r);
   }
   return{list:[...by.values()],bad};
 }
 function backupState(){
-  const m=meta(),n=own().length,d=m.last?fmtD(m.last):null;
-  $('bState').textContent=!n?'Noch nichts zu sichern.':!d?'Noch keine Sicherung. Deine Werte liegen nur auf diesem Gerät.':m.dirty?'Letzte Sicherung am '+d+'. Seitdem hat sich etwas geändert.':'Letzte Sicherung am '+d+'. Alles gesichert.';
-  $('bCard').classList.toggle('todo',!!n&&(!d||!!m.dirty));$('bSave').disabled=!n;
+  const m=meta(),n=own().length,d=m.last?fmtD(m.last):null,g=gGet(),cloud=syncOn()&&!g.open&&!!g.last;
+  $('bNote').textContent=(syncOn()?'Deine Werte liegen auf diesem Gerät und in deinem Google Drive. Eine Datei zusätzlich schützt dich vor versehentlichem Löschen.':'Deine Werte liegen nur auf diesem Gerät. Löschst du die App, sind Werte ohne Sicherung weg.')+' Am iPhone legst du die Datei über „In Dateien sichern“ in iCloud Drive oder Google Drive ab.';
+  $('bState').textContent=!n?'Noch nichts zu sichern.':cloud&&(!d||m.dirty)?(d?'Letzte Sicherungsdatei am '+d+'.':'Noch keine Sicherungsdatei.'):!d?'Noch keine Sicherung. Deine Werte liegen nur auf diesem Gerät.':m.dirty?'Letzte Sicherung am '+d+'. Seitdem hat sich etwas geändert.':'Letzte Sicherung am '+d+'. Alles gesichert.';
+  $('bCard').classList.toggle('todo',!!n&&!cloud&&(!d||!!m.dirty));$('bSave').disabled=!n;
   $('bUndo').hidden=!localStorage.getItem(UK);
 }
 $('bSave').addEventListener('click',async()=>{
-  sayB('');const body=JSON.stringify({app:'zaehlerbuch',format:1,created:new Date().toISOString(),entries:own(),settings},null,1),state=localStorage.getItem(LK);
+  sayB('');const body=fileOf(localState()),state=localStorage.getItem(LK);
   try{await dl.save({filename:'Zaehlerbuch-Sicherung-'+todayStr()+'.json',data:new Blob([body],{type:'application/json'})});
     setMeta({last:todayStr(),dirty:localStorage.getItem(LK)!==state});backupState();sayB('Sicherung mit '+own().length+' Ablesungen erstellt.',true)}
   catch(e){if(!e||e.code!=='declined')sayB('Die Sicherung hat nicht geklappt. Bitte noch einmal versuchen.');else sayB('Nicht gesichert, du hast abgebrochen.')}
@@ -531,45 +538,174 @@ $('bFile').addEventListener('change',async()=>{
     if(!d||d.app!=='zaehlerbuch'||!Array.isArray(d.entries))throw 0;
     if(d.format>1){sayB('Diese Sicherung stammt aus einer neueren Version der App. Bitte zuerst die App neu öffnen.');return}
     const c=clean(d.entries);if(!c.list.length){sayB('In dieser Sicherung stehen keine Ablesungen.');return}
-    showAsk({...c,settings:d.settings&&typeof d.settings==='object'?d.settings:{},created:typeof d.created==='string'&&validDay(d.created.slice(0,10))?d.created.slice(0,10):null});
+    showAsk({...c,settings:d.settings&&typeof d.settings==='object'?d.settings:null,settingsSaved:d.settingsSaved,deleted:d.deleted,created:typeof d.created==='string'&&validDay(d.created.slice(0,10))?d.created.slice(0,10):null});
     const n=own().length;
-    $('bAskText').textContent='Sicherung'+(incoming.created?' vom '+fmtD(incoming.created):'')+' mit '+c.list.length+' Ablesungen'+(c.bad?' ('+c.bad+' Einträge sind unlesbar und fehlen)':'')+'. '+(n?'Sie ersetzt alles, was jetzt in der App steht ('+n+' Ablesungen und deine Tarife).':'Ablesungen und Tarife werden übernommen.');
+    $('bAskText').textContent='Sicherung'+(incoming.created?' vom '+fmtD(incoming.created):'')+' mit '+c.list.length+' Ablesungen'+(c.bad?' ('+c.bad+' Einträge sind unlesbar und fehlen)':'')+'. '+(n?'Sie ersetzt alles, was jetzt in der App steht ('+n+' Ablesungen und deine Tarife)'+(syncOn()?', auch auf deinen anderen Geräten.':'.'):'Ablesungen und Tarife werden übernommen.');
     $('bAsk').scrollIntoView({block:'center'});
   }catch(e){sayB('Das ist keine Sicherung aus dem Zählerbuch.');$('bCard').scrollIntoView({block:'center'})}
 });
 $('bNo').addEventListener('click',()=>showAsk(null));
+/* Ersetzt den ganzen Bestand. Mit Abgleich gilt das als neueste Änderung und damit überall, sonst bleiben die alten Zeitpunkte und ein späterer Abgleich führt zusammen. */
+function replaceAll(d){
+  let list=clean(d.entries).list,del=cleanDel(d.deleted),at=isoT(d.settingsSaved)||OLD;const set=setOf(d.settings);
+  if(syncOn()){
+    const now=new Date().toISOString(),cur=new Map(own().map(e=>[e.id,e])),ids=new Set(list.map(e=>e.id)),val=e=>JSON.stringify([e.value,!!e.swap,e.old??null]);
+    list=list.map(e=>{const c=cur.get(e.id);return c&&val(c)===val(e)?c:{...e,saved:now}});
+    del={...deleted};for(const id of cur.keys())if(!ids.has(id))del[id]=now;for(const id of ids)delete del[id];at=now;
+  }
+  localStorage.setItem(LK,JSON.stringify({entries:list,settings:set,settingsSaved:at,deleted:del}));changed();
+}
 function reloadAll(){localLoad();Y=NOWY;selM=null;picked=false;showSettings();applyEntries(entries);backupState()}
 $('bYes').addEventListener('click',()=>{
   const x=incoming;if(!x)return;
   const before=localStorage.getItem(LK),had=own().length,m=meta(),old=settings;
   try{
     if(had&&before)localStorage.setItem(UK,JSON.stringify({state:before,meta:m}));
-    useSettings(x.settings);
-    localStorage.setItem(LK,JSON.stringify({entries:x.list,settings}));
+    replaceAll({entries:x.list,settings:x.settings||settings,settingsSaved:x.settings?x.settingsSaved:settingsSaved,deleted:x.deleted});
   }catch(e){settings=old;sayB('Einlesen hat nicht geklappt. Deine bisherigen Werte sind unverändert.');return}
-  setMeta({last:x.created||todayStr(),dirty:x.bad>0});showAsk(null);entries=[];reloadAll();
+  setMeta({last:x.created||todayStr(),dirty:x.bad>0});showAsk(null);reloadAll();
   sayB(x.list.length+' Ablesungen eingelesen.',true);
 });
 $('bUndo').addEventListener('click',()=>{
-  try{const u=JSON.parse(localStorage.getItem(UK));localStorage.setItem(LK,u.state);setMeta(u.meta||{});localStorage.removeItem(UK);entries=[];reloadAll();sayB('Der Stand vor dem Einlesen ist wieder da.',true)}
+  try{const u=JSON.parse(localStorage.getItem(UK));replaceAll(JSON.parse(u.state));setMeta(u.meta||{});localStorage.removeItem(UK);reloadAll();sayB('Der Stand vor dem Einlesen ist wieder da.',true)}
   catch(e){sayB('Rückgängig hat nicht geklappt.')}
 });
 
 function applyEntries(list){entries=list;if(TYPES[type].all&&roomsRead()<2)type='heizung';demo=!entries.length;if(demo)entries=demoData();render()}
 
+/* ---------- Abgleich zwischen Geräten über eine Datei im eigenen Google Drive ----------
+   Jede Ablesung trägt den Zeitpunkt ihrer letzten Änderung, Löschungen werden mit Zeitpunkt vermerkt.
+   Beim Zusammenführen gewinnt je Ablesung die neueste Änderung. Der Zugriff gilt nur für Dateien, die die App selbst angelegt hat (drive.file). */
+const CLIENT_ID=''; // Google-Client-ID, kein Geheimnis. Leer: Eingabefeld in der App
+const GK='zaehlerbuch-google',DFILE='Zaehlerbuch-Abgleich.json',GAPI='https://www.googleapis.com/';
+const gGet=()=>{try{return JSON.parse(localStorage.getItem(GK)||'null')||{}}catch(e){return{}}};
+const gSet=x=>{try{localStorage.setItem(GK,JSON.stringify({...gGet(),...x}))}catch(e){}};
+const cidOf=s=>(/[0-9A-Za-z_-]+\.apps\.googleusercontent\.com/.exec(String(s||'').replace(/\s+/g,''))||[''])[0];
+/* Die Reisekosten-App unter derselben Adresse nutzt dieselbe Client-ID */
+const cid=()=>{let r='';try{r=localStorage.getItem('rk_gcid')}catch(e){}return CLIENT_ID||cidOf(gGet().cid)||cidOf(r)};
+const syncOn=()=>!!gGet().on;
+const token=()=>{const g=gGet();return g.token&&g.exp>Date.now()+60000?g.token:null};
+let rev=0,syncing=false,syncErr='',syncTimer=null;
+
+const setOf=d=>{const o=settings;useSettings(d&&typeof d==='object'?d:{});const r=settings;settings=o;return{unit:String(r.unit).slice(0,12),tariffs:r.tariffs}};
+const stateOf=d=>({list:clean(d.entries).list,del:cleanDel(d.deleted),set:setOf(d.settings),setAt:isoT(d.settingsSaved)});
+const localState=()=>({list:own(),del:deleted,set:settings,setAt:settingsSaved});
+const canon=s=>JSON.stringify([s.list.map(e=>[e.id,e.value,e.swap?1:0,e.old??null,e.saved||'']).sort((a,b)=>a[0]<b[0]?-1:1),Object.entries(s.del).sort((a,b)=>a[0]<b[0]?-1:1),s.setAt?[s.set.unit,s.set.tariffs.map(x=>[x.from,x.price,x.base,x.ab]),s.setAt]:null]);
+const fileOf=s=>JSON.stringify({app:'zaehlerbuch',format:1,created:new Date().toISOString(),entries:s.list,settings:s.set,settingsSaved:s.setAt,deleted:s.del},null,1);
+function merge(a,b){
+  const E=new Map(),D={...a.del};
+  for(const[k,v]of Object.entries(b.del))if(!(D[k]>=v))D[k]=v;
+  for(const e of[...a.list,...b.list]){const o=E.get(e.id),x=e.saved||'',y=o&&(o.saved||'');if(!o||x>y||(x===y&&JSON.stringify([e.value,e.old])>JSON.stringify([o.value,o.old])))E.set(e.id,e)}
+  for(const[k,v]of Object.entries(D))if(E.has(k)){if((E.get(k).saved||'')>v)delete D[k];else E.delete(k)}
+  const s=b.setAt&&b.setAt>=a.setAt?b:a;
+  return{list:[...E.values()],del:D,set:s.set,setAt:s.setAt};
+}
+
+async function gFetch(url,opt={}){
+  const t=token();if(!t)throw{auth:true};
+  const r=await fetch(url,{...opt,cache:'no-store',headers:{...opt.headers,Authorization:'Bearer '+t}});
+  if(r.status===401){gSet({token:null});throw{auth:true}}
+  if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}throw{text:/has not been used|disabled/i.test(m)?'Die Google Drive API ist in deinem Google-Projekt nicht eingeschaltet.':'Google Drive meldet Fehler '+r.status+'.'}}
+  return r;
+}
+async function syncNow(){
+  clearTimeout(syncTimer);
+  if(!syncOn()||syncing)return;
+  if(!token())return syncState();
+  syncing=true;syncErr='';syncState();const start=rev;
+  try{
+    if(!gGet().email){const a=await(await gFetch(GAPI+'drive/v3/about?fields=user(emailAddress)')).json();gSet({email:a.user&&a.user.emailAddress||''})}
+    const q=encodeURIComponent("name='"+DFILE+"' and trashed=false");
+    const files=(await(await gFetch(GAPI+'drive/v3/files?q='+q+'&orderBy=createdTime&pageSize=10&fields=files(id)')).json()).files||[];
+    /* Haben beide Geräte gleichzeitig eine Datei angelegt, werden alle gelesen und die älteste weitergeführt */
+    const remotes=[];
+    for(const f of files){
+      let d=null;try{d=JSON.parse(await(await gFetch(GAPI+'drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media')).text())}catch(e){if(e&&(e.auth||e.text||e instanceof TypeError))throw e}
+      if(!d||d.app!=='zaehlerbuch'||!Array.isArray(d.entries))throw{text:'Die Datei „'+DFILE+'“ in Google Drive ist unlesbar. Ich lasse sie unverändert.'};
+      if(d.format>1)throw{text:'Ein anderes Gerät nutzt eine neuere Fassung. Bitte die App schließen und neu öffnen.'};
+      remotes.push(stateOf(d));
+    }
+    /* Ab hier ohne Pause bis zum Speichern, damit keine Eingabe dazwischen verloren geht */
+    const L=localState(),M=remotes.reduce(merge,L),before=canon(L),after=canon(M);
+    if(after!==before){
+      localStorage.setItem(LK,JSON.stringify({entries:M.list,settings:M.set,settingsSaved:M.setAt,deleted:M.del}));
+      const newSet=JSON.stringify(M.set)!==JSON.stringify(settings);
+      deleted=M.del;settings=M.set;settingsSaved=M.setAt;if(newSet)showSettings();applyEntries(M.list);
+    }
+    const sent=rev;
+    if((!remotes.length&&(M.list.length||M.setAt))||(remotes.length&&canon(remotes[0])!==after)){
+      const body=fileOf(M);
+      if(files.length)await gFetch(GAPI+'upload/drive/v3/files/'+encodeURIComponent(files[0].id)+'?uploadType=media&fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+      else{const f=new FormData();f.append('metadata',new Blob([JSON.stringify({name:DFILE,mimeType:'application/json'})],{type:'application/json'}));f.append('file',new Blob([body],{type:'application/json'}));
+        await gFetch(GAPI+'upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',body:f})}
+    }
+    gSet({last:Date.now(),open:rev!==sent});
+  }catch(e){syncErr=e&&e.auth?'':e&&e.text||(navigator.onLine?'Google Drive ist gerade nicht erreichbar.':'')}
+  syncing=false;syncState();
+  if(rev!==start&&!syncErr&&token())queueSync();
+}
+function queueSync(){clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,1200)}
+function changed(){rev++;if(syncOn()){gSet({open:true});queueSync()}}
+
+function login(silent){
+  const id=cid(),st=crypto.getRandomValues(new Uint32Array(4)).join('-');if(!id)return;
+  gSet({state:st});
+  const p=new URLSearchParams({client_id:id,redirect_uri:location.origin+location.pathname.replace(/index\.html$/,''),response_type:'token',scope:GAPI+'auth/drive.file',state:st}),m=gGet().email;
+  if(m)p.set('login_hint',m);if(silent)p.set('prompt','none');else if(!m)p.set('prompt','select_account');
+  location.href='https://accounts.google.com/o/oauth2/v2/auth?'+p;
+}
+function backFromGoogle(){
+  const h=new URLSearchParams(location.hash.slice(1));if(!h.has('access_token')&&!h.has('error'))return;
+  history.replaceState(null,'',location.pathname+location.search);
+  const g=gGet();if(!g.state||h.get('state')!==g.state)return;gSet({state:null});
+  if(h.get('access_token')){
+    if(!(h.get('scope')||'').includes('drive.file')){syncErr='Bitte bei der Google-Anmeldung den Zugriff auf Google Drive erlauben.';return}
+    gSet({on:true,token:h.get('access_token'),exp:Date.now()+(+h.get('expires_in')||3600)*1000,...(g.on?{}:{open:true})})}
+  else if(!/^(interaction|login|consent|account_selection)_required$/.test(h.get('error')))syncErr='Die Google-Anmeldung wurde abgebrochen.';
+}
+const typing=()=>!!incoming||!$('shareBar').hidden||['fVal','wDate','wOld','gFrom','gPrice','gBase','gAb'].some(k=>$(k).value);
+/* Google-Anmeldungen gelten eine Stunde. Danach im Hintergrund erneuern: höchstens alle 30 Minuten, nie während einer Eingabe, und nur wenn Google erreichbar ist (sonst stünde man im Keller vor einer Fehlerseite). */
+async function wake(){
+  if(!syncOn())return;if(token())return syncNow();
+  if(!navigator.onLine||typing()||Date.now()-(gGet().tried||0)<18e5)return syncState();
+  try{await fetch(GAPI+'generate_204',{mode:'no-cors',cache:'no-store',signal:AbortSignal.timeout(4000)})}catch(e){return syncState()}
+  if(typing()||document.visibilityState!=='visible')return;
+  gSet({tried:Date.now()});login(true);
+}
+function syncState(){
+  const g=gGet(),on=syncOn(),t=!!token(),id=cid(),when=g.last?new Date(g.last).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+  $('gState').textContent=!on?'Verbinde iPhone und Mac jeweils einmal mit demselben Google-Konto. Danach haben beide immer dieselben Werte.':syncing?'Gleiche ab …':
+    (g.open?'Es gibt Änderungen, die noch nicht abgeglichen sind.'+(when?' Zuletzt: '+when+'.':''):'Abgeglichen'+(when?' am '+when.replace(', ',' um '):'')+'.')+(!t?' Tippe auf „Jetzt abgleichen“, um dich wieder anzumelden.':'');
+  $('gErr').textContent=syncErr;$('gWho').textContent=on&&g.email?'Verbunden als '+g.email:'';
+  $('gCidBox').hidden=!!CLIENT_ID||on||(!!id&&!gGet().cid);
+  $('gGo').textContent=on?'Jetzt abgleichen':'Mit Google verbinden';$('gGo').disabled=syncing||(!on&&!id);$('gOff').hidden=!on;
+  $('gCard').classList.toggle('todo',on&&(!!syncErr||(!!g.open&&!t)));
+  backupState();
+}
+$('gCid').value=gGet().cid||'';
+$('gCid').addEventListener('input',()=>{gSet({cid:cidOf($('gCid').value)});$('gGo').disabled=!cid();$('gErr').textContent=$('gCid').value.trim()&&!cidOf($('gCid').value)?'Die Client-ID endet auf .apps.googleusercontent.com':''});
+$('gGo').addEventListener('click',()=>{syncErr='';if(syncOn()&&token())syncNow();else if(!navigator.onLine){syncErr='Du bist gerade offline.';syncState()}else login(false)});
+$('gOff').addEventListener('click',()=>{const b=$('gOff');if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Wirklich trennen?';return}
+  b.classList.remove('arm');b.textContent='Trennen';clearTimeout(syncTimer);syncErr='';localStorage.setItem(GK,JSON.stringify({cid:gGet().cid}));syncState()});
+
 /* ---------- Start ---------- */
-$('fDate').value=todayStr();localLoad();showSettings();applyEntries(entries);backupState();
+backFromGoogle();
+$('fDate').value=todayStr();localLoad();showSettings();applyEntries(entries);syncState();wake();
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 $('install').hidden=!ios||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 /* Die App bleibt auf dem iPhone oft tagelang offen: an einem neuen Tag frisch starten, außer es ist gerade etwas eingetippt */
 const opened=todayStr();
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState!=='visible'||todayStr()===opened||incoming||!$('shareBar').hidden)return;
-  if(['fVal','wDate','wOld','gFrom','gPrice','gBase','gAb'].some(k=>$(k).value))return;
-  location.reload();
+  if(document.visibilityState!=='visible'){if(gGet().open)syncNow();return}
+  if(todayStr()!==opened&&!typing())return location.reload();
+  wake();
 });
+addEventListener('online',wake);
+setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine&&token())syncNow()},60000);
 if('serviceWorker'in navigator){
+  /* Neue Fassung geladen: gleich verwenden, außer es ist gerade etwas eingetippt */
+  if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!typing()&&!syncing)location.reload()},{once:true});
   navigator.serviceWorker.register('sw.js').catch(()=>{});
   navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('fill'));
 }

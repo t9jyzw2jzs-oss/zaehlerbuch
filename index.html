@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline';font-src 'self';img-src 'self' data:;connect-src 'self';manifest-src 'self';worker-src 'self';base-uri 'none';form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline';font-src 'self';img-src 'self' data:;connect-src 'self' https://www.googleapis.com;manifest-src 'self';worker-src 'self';base-uri 'none';form-action 'none'">
 <title>Zählerbuch</title>
 <meta name="robots" content="noindex">
 <meta name="format-detection" content="telephone=no">
@@ -50,6 +50,14 @@
           <p class="note">Der Verbrauch läuft über den Wechsel hinweg weiter. Ohne Endstand fehlt der Verbrauch zwischen der letzten Ablesung und dem Wechsel.</p>
         </details>
       </div>
+      <div class="card costs" id="gCard">
+        <h3>Abgleich mit Google Drive</h3>
+        <p class="bstate" id="gState"></p>
+        <div id="gCidBox" class="full" hidden><label for="gCid">Google-Client-ID</label><input id="gCid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="….apps.googleusercontent.com"></div>
+        <div class="gbtns"><button class="btn" id="gGo" type="button">Mit Google verbinden</button><button class="del" id="gOff" type="button" hidden>Trennen</button></div>
+        <p class="msg err" id="gErr" aria-live="polite"></p>
+        <p class="note" id="gWho"></p>
+      </div>
       <div class="card costs" id="bCard">
         <h3>Sicherung</h3>
         <p class="bstate" id="bState"></p>
@@ -58,7 +66,7 @@
         <div id="bAsk" class="ask" hidden><p id="bAskText"></p><div class="set"><button class="btn" id="bYes" type="button">Übernehmen</button><button class="btn alt" id="bNo" type="button">Abbrechen</button></div></div>
         <p class="msg" id="bMsg" aria-live="polite"></p>
         <button class="pdf" id="bUndo" type="button" hidden>Einlesen rückgängig machen</button>
-        <p class="note">Deine Werte liegen nur auf diesem Gerät. Leg die Sicherung über „In Dateien sichern“ in iCloud Drive oder Google Drive ab. Löschst du die App, sind Werte ohne Sicherung weg.</p>
+        <p class="note" id="bNote"></p>
       </div>
       <div class="card costs" id="costs"></div>
       <details>
