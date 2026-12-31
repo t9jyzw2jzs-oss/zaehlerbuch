@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline';font-src 'self';img-src 'self' data:;connect-src 'self';manifest-src 'self';worker-src 'self';base-uri 'none';form-action 'none'">
+<title>Zählerbuch</title>
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#101114" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zählerbuch">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/icon-180.png"><link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css"></head><body>
+<div class="band">
+  <h1>Zählerbuch</h1>
+  <p class="sub" id="sub">Strom, Heizung und Wasser, Jahr für Jahr im Vergleich.</p>
+  <div id="install" class="banner" hidden><b>So kommt das Zählerbuch auf den Home-Bildschirm:</b> Tippe in Safari auf das Teilen-Symbol (je nach iOS hinter den drei Punkten) und dann auf „Zum Home-Bildschirm“. Trag deine Werte erst dort ein, denn Safari und die App speichern getrennt.</div>
+  <div id="banner" class="banner" hidden>Das sind Beispielwerte, damit du siehst, wie es aussieht. Sobald du deinen ersten eigenen Stand speicherst, verschwinden sie.<br><button class="pdf" id="demoLoad" type="button">Sicherung einlesen</button></div>
+  <div id="due" class="due" hidden></div>
+  <div class="grid">
+    <section>
+      <div class="tiles" id="tiles"></div>
+      <div class="rooms" id="rooms" role="group" aria-label="Zimmer wählen" hidden></div>
+      <div class="chartbox">
+        <div class="chead"><h2 id="ctitle">Verbrauch seit 1. Januar</h2><div class="yn"><button class="nav" id="yPrev" type="button" aria-label="Vorjahr">‹</button><span class="yr" id="yLab"></span><button class="nav" id="yNext" type="button" aria-label="Folgejahr">›</button></div><button class="pdf" id="pdfBtn" type="button">Als PDF sichern</button></div>
+        <div class="seg" id="seg" role="group" aria-label="Darstellung"><button type="button" data-v="year">Verlauf</button><button type="button" data-v="months">Monate</button></div>
+        <div class="legend"><span><i></i><span id="lgCur"></span></span><span><i class="prev"></i><span id="lgPrev"></span></span></div>
+        <div class="fig" id="fig"><svg id="svg" aria-label="Kumulierter Jahresverbrauch"></svg></div>
+        <div class="month" id="month" aria-live="polite"></div>
+      </div>
+    </section>
+    <aside class="side">
+      <div class="card">
+        <h3 id="ftitle">Zähler ablesen</h3>
+        <form id="form" novalidate>
+          <div><label for="fDate">Datum</label><input id="fDate" type="date" required></div>
+          <div><label for="fVal" id="fValLab">Zählerstand</label><input id="fVal" type="text" inputmode="decimal" autocomplete="off" placeholder="z. B. 48 213,4"></div>
+          <button class="btn full" id="fBtn" type="submit">Speichern</button>
+        </form>
+        <p class="msg" id="msg" aria-live="polite"></p>
+        <p class="note" id="fhint"></p>
+        <details id="swapBox" hidden>
+          <summary>Zähler wurde gewechselt</summary>
+          <form id="swapForm" novalidate>
+            <div class="full"><label for="wDate">Datum des Wechsels</label><input id="wDate" type="date"></div>
+            <div><label for="wOld">Endstand alter Zähler</label><input id="wOld" type="text" inputmode="decimal" autocomplete="off" placeholder="falls bekannt"></div>
+            <div><label for="wNew">Startstand neuer Zähler</label><input id="wNew" type="text" inputmode="decimal" autocomplete="off" value="0"></div>
+            <button class="btn full" type="submit">Wechsel speichern</button>
+          </form>
+          <p class="msg" id="wMsg" aria-live="polite"></p>
+          <p class="note">Der Verbrauch läuft über den Wechsel hinweg weiter. Ohne Endstand fehlt der Verbrauch zwischen der letzten Ablesung und dem Wechsel.</p>
+        </details>
+      </div>
+      <div class="card costs" id="bCard">
+        <h3>Sicherung</h3>
+        <p class="bstate" id="bState"></p>
+        <div class="set"><button class="btn" id="bSave" type="button">Jetzt sichern</button><button class="btn alt" id="bLoad" type="button">Einlesen</button></div>
+        <input id="bFile" type="file" accept=".json,application/json" aria-label="Sicherungsdatei wählen" hidden>
+        <div id="bAsk" class="ask" hidden><p id="bAskText"></p><div class="set"><button class="btn" id="bYes" type="button">Übernehmen</button><button class="btn alt" id="bNo" type="button">Abbrechen</button></div></div>
+        <p class="msg" id="bMsg" aria-live="polite"></p>
+        <button class="pdf" id="bUndo" type="button" hidden>Einlesen rückgängig machen</button>
+        <p class="note">Deine Werte liegen nur auf diesem Gerät. Leg die Sicherung über „In Dateien sichern“ in iCloud Drive oder Google Drive ab. Löschst du die App, sind Werte ohne Sicherung weg.</p>
+      </div>
+      <div class="card costs" id="costs"></div>
+      <details>
+        <summary>Tarif und Einstellungen</summary>
+        <div id="tariffs"></div>
+        <form id="gForm" novalidate style="margin-top:14px">
+          <div class="full"><label for="gFrom">Gültig ab (leer = von Anfang an)</label><input id="gFrom" type="date"></div>
+          <div><label for="gPrice">Arbeitspreis (ct/kWh)</label><input id="gPrice" type="text" inputmode="decimal" autocomplete="off"></div>
+          <div><label for="gBase">Grundpreis (€/Monat)</label><input id="gBase" type="text" inputmode="decimal" autocomplete="off"></div>
+          <div class="full"><label for="gAb">Abschlag (€/Monat)</label><input id="gAb" type="text" inputmode="decimal" autocomplete="off"></div>
+          <button class="btn full" type="submit">Tarif speichern</button>
+        </form>
+        <p class="msg" id="gMsg" aria-live="polite"></p>
+        <div class="set"><div class="full"><label for="sUnit">Einheit Heizung</label><input id="sUnit" type="text" maxlength="12"></div></div>
+        <p class="note">Jeder Tarif gilt, bis der nächste beginnt. Heizung startet jedes Jahr bei null, Strom und Wasser zählen fortlaufend.</p>
+      </details>
+    </aside>
+  </div>
+  <div class="list">
+    <div class="lhead"><h2 id="ltitle">Ablesungen</h2><button class="pdf" id="csvBtn" type="button">Alle für Excel sichern</button></div>
+    <p class="msg" id="lMsg" aria-live="polite"></p>
+    <div class="scroll"><table><thead><tr><th>Datum</th><th class="n">Stand</th><th class="n">Verbrauch seit davor</th><th></th></tr></thead><tbody id="tbody"></tbody></table></div>
+  </div>
+</div>
+
+<div id="shareBar" class="sharebar" role="alertdialog" aria-label="Datei sichern" hidden><span>Die Datei ist fertig.</span><button class="btn no" id="shareNo" type="button">Abbrechen</button><button class="btn" id="shareGo" type="button">Sichern</button></div>
+<script src="app.js"></script>
+</body></html>

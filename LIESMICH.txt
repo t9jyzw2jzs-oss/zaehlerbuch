@@ -1,0 +1,3 @@
+Zählerbuch für das iPhone
+Web-App ohne Server: Alle Zählerstände und Tarife liegen nur auf dem Gerät, hier liegt nur das Programm.
+Nach jeder Änderung an einer Datei in sw.js die VERSION erhöhen, sonst zeigt das iPhone weiter die alte Fassung.
