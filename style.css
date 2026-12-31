@@ -109,3 +109,7 @@ td.sw{white-space:normal;color:var(--mute);font-size:14px}
 button{touch-action:manipulation}html{-webkit-text-size-adjust:100%}
 #gCidBox{margin-bottom:12px}.gbtns{display:flex;align-items:center;gap:8px}
 #gErr:empty,#gWho:empty{display:none}
+:root{--x1:light-dark(#2e8b57,#4fc487);--x2:light-dark(#7a4fc9,#a98bf0);--x3:light-dark(#0f8b94,#3cc3cc);--x4:light-dark(#96603a,#d19a6c);--x5:light-dark(#b0419f,#e07fd0);--x6:light-dark(#5b6b82,#9fb0c8)}
+.madd{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.mbox{margin-top:12px}
+select{width:100%;font:16px Barlow,sans-serif;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:46px}
+.tile .k,.costs h3,.chartbox h2{overflow-wrap:anywhere}

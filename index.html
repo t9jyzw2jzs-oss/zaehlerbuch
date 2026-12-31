@@ -20,6 +20,18 @@
     <section>
       <div class="tiles" id="tiles"></div>
       <div class="rooms" id="rooms" role="group" aria-label="Zimmer wählen" hidden></div>
+      <div class="madd"><button class="pdf" id="mAdd" type="button">+ Zähler hinzufügen</button><button class="pdf" id="mEdit" type="button" hidden></button></div>
+      <div class="card mbox" id="mBox" hidden>
+        <h3 id="mTitle">Neuer Zähler</h3>
+        <form id="mForm" novalidate>
+          <div class="full"><label for="mKind">Art</label><select id="mKind"><option value="meter">Läuft immer weiter (Gas, Wasser, Strom)</option><option value="yearly">Beginnt jedes Jahr bei null</option><option value="room">Weiteres Zimmer der Heizung</option></select></div>
+          <div class="full"><label for="mName" id="mNameLab">Name</label><input id="mName" type="text" maxlength="24" autocomplete="off"></div>
+          <div class="full" id="mUnitBox"><label for="mUnit">Einheit</label><input id="mUnit" type="text" maxlength="12" autocomplete="off" autocapitalize="off" list="mUnits" placeholder="z. B. kWh oder m³"><datalist id="mUnits"><option>kWh</option><option>m³</option><option>MWh</option><option>Liter</option><option>km</option><option>Stunden</option></datalist></div>
+          <button class="btn" type="submit">Speichern</button><button class="btn alt" id="mNo" type="button">Abbrechen</button>
+        </form>
+        <p class="msg" id="mMsg" aria-live="polite"></p>
+        <button class="del" id="mDel" type="button" hidden>Zähler löschen</button>
+      </div>
       <div class="chartbox">
         <div class="chead"><h2 id="ctitle">Verbrauch seit 1. Januar</h2><div class="yn"><button class="nav" id="yPrev" type="button" aria-label="Vorjahr">‹</button><span class="yr" id="yLab"></span><button class="nav" id="yNext" type="button" aria-label="Folgejahr">›</button></div><button class="pdf" id="pdfBtn" type="button">Als PDF sichern</button></div>
         <div class="seg" id="seg" role="group" aria-label="Darstellung"><button type="button" data-v="year">Verlauf</button><button type="button" data-v="months">Monate</button></div>

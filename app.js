@@ -22,8 +22,23 @@ const TYPES={
   kalt:{name:'Kaltwasser',unit:'m³',mode:'meter',swap:true,c:'kalt',dec:3,tdec:1,form:'Kaltwasser ablesen',hint:'Den Stand der Wasseruhr eintragen, ruhig mit Nachkommastellen.'},
   warm:{name:'Warmwasser',unit:'m³',mode:'meter',swap:true,c:'warm',dec:3,tdec:1,form:'Warmwasser ablesen',hint:'Den Stand der Wasseruhr eintragen, ruhig mit Nachkommastellen.'}
 };
-const KEYS=Object.keys(TYPES).filter(k=>!TYPES[k].parent);
 const ROOMS={heizung:[['heizung','Kinderzimmer'],['heizwohn','Wohnzimmer'],['heizschlaf','Schlafzimmer']]};
+const BASE={...TYPES},BROOMS=ROOMS.heizung;let KEYS=[],meters=[];
+/* Selbst angelegte Zähler: Kennung z + 8 Buchstaben, Art meter (läuft weiter), yearly (jedes Jahr ab null) oder room (weiteres Zimmer der Heizung) */
+const OWNID=/^z[a-z]{8}$/;
+function useMeters(L){
+  meters=L.slice().sort((a,b)=>a.made<b.made?-1:a.made>b.made?1:a.id<b.id?-1:1);
+  for(const k of Object.keys(TYPES))if(!BASE[k])delete TYPES[k];
+  ROOMS.heizung=BROOMS.slice();
+  for(const m of meters){
+    const room=m.kind==='room',m3=m.unit==='m³',name=(room?'Heizung ':'')+m.name;
+    TYPES[m.id]={name,unit:room?null:m.unit,mode:m.kind==='meter'?'meter':'yearly',swap:m.kind==='meter',c:room?'heiz':'x'+m.color,dec:room?0:m3?3:1,tdec:m3?1:0,form:name+' ablesen',
+      hint:m.kind==='meter'?'Den Stand so eintragen, wie er auf dem Zähler steht. Den Verbrauch rechne ich aus.':'Dieser Zähler beginnt jedes Jahr bei null. Trag den aktuellen Wert ein.',...(room?{parent:'heizung'}:{})};
+    if(room)ROOMS.heizung.push([m.id,m.name]);
+  }
+  KEYS=Object.keys(TYPES).filter(k=>!TYPES[k].parent);
+  if(!TYPES[type])type='strom';
+}
 const groupOf=t=>TYPES[t].parent||t;
 const groupName=t=>ROOMS[t]?'Heizung':TYPES[t].name;
 
@@ -46,6 +61,7 @@ function money(at,from,to,yr){
 }
 const kwhAt=s=>t=>t<=s[0].t?0:interp(s,Math.min(t,s[s.length-1].t));
 const tariffsIn=yr=>settings.tariffs.filter((x,i,L)=>(!i||day0(x.from)<y0(yr+1))&&(i+1>=L.length||day0(L[i+1].from)>y0(yr)));
+useMeters([]);
 const NOWY=new Date().getFullYear();let Y=NOWY,selM=null,picked=false;
 const MONL=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 const nowM=()=>new Date().getMonth();
@@ -113,14 +129,14 @@ function total(t){
   const both=cs.filter(c=>c.prev!=null),a=both.reduce((n,c)=>n+c.val,0),b=both.reduce((n,c)=>n+c.prev,0);
   return{val:cs.reduce((n,c)=>n+c.val,0),p:b>0?(a-b)/b*100:null};
 }
-function sub(t){return(ROOMS[t]||[]).map(r=>{const c=compare(r[0]);return'<div class="d">'+r[1]+' '+(c?nf(c.val,TYPES[r[0]].tdec)+' '+esc(unitOf(r[0])):'–')+'</div>'}).join('')}
+function sub(t){return(ROOMS[t]||[]).map(r=>{const c=compare(r[0]);return'<div class="d">'+esc(r[1])+' '+(c?nf(c.val,TYPES[r[0]].tdec)+' '+esc(unitOf(r[0])):'–')+'</div>'}).join('')}
 function tiles(){
   $('tiles').innerHTML=KEYS.map(t=>{const T_=TYPES[t],c=total(t),u=esc(unitOf(t)),p=c?c.p:null;
     const v=c?nf(c.val,T_.tdec)+' <small>'+u+'</small>':'–';
     const d=!c?'Noch keine Werte für '+Y:p!=null?'<span class="'+(p>0?'up':'down')+'">'+(p>0?'+':'−')+nf(Math.abs(p))+' %</span> zum Vorjahr':'Vorjahr fehlt zum Vergleich';
-    return '<button class="tile" data-t="'+t+'" style="--c:var(--'+T_.c+')" aria-pressed="'+(t===groupOf(type))+'"><span class="k"><span class="dot"></span>'+groupName(t)+' '+Y+'</span><div class="v">'+v+'</div><div class="d">'+d+'</div>'+sub(t)+'</button>'}).join('');
+    return '<button class="tile" data-t="'+t+'" style="--c:var(--'+T_.c+')" aria-pressed="'+(t===groupOf(type))+'"><span class="k"><span class="dot"></span>'+esc(groupName(t))+' '+Y+'</span><div class="v">'+v+'</div><div class="d">'+d+'</div>'+sub(t)+'</button>'}).join('');
   const R=ROOMS[groupOf(type)];$('rooms').hidden=!R;
-  $('rooms').innerHTML=R?R.concat(roomsRead()>1?[['heizall','Alle Zimmer']]:[]).map(r=>'<button class="room" type="button" data-r="'+r[0]+'" aria-pressed="'+(r[0]===type)+'">'+r[1]+'</button>').join(''):'';
+  $('rooms').innerHTML=R?R.concat(roomsRead()>1?[['heizall','Alle Zimmer']]:[]).map(r=>'<button class="room" type="button" data-r="'+r[0]+'" aria-pressed="'+(r[0]===type)+'">'+esc(r[1])+'</button>').join(''):'';
 }
 
 function axis(maxV){const step=[1,2,2.5,5,10].map(k=>k*10**Math.floor(Math.log10(maxV/4))).find(s=>maxV/s<=5)||maxV/4;return{step,top:Math.ceil(maxV/step-1e-9)*step}}
@@ -190,7 +206,7 @@ function summary(t){
     rows.push(['Vorjahr bis gleiches Datum',c.prev!=null?nf(c.prev,td)+' '+u:'–']);
     const p=delta(c);if(p!=null)rows.push(['Veränderung',(p>0?'+':'−')+nf(Math.abs(p))+' %',p>0?'up':'down']);
     rows.push(['Vorjahr gesamt',c.prevTotal!=null?nf(c.prevTotal,td)+' '+u:'–']);
-    const proj=c.prev!=null&&c.prevTotal!=null&&c.prev>0?c.val/c.prev*c.prevTotal:(TYPES[t].mode==='meter'?c.val/Math.max(c.frac,.02):null);
+    const proj=c.prev!=null&&c.prevTotal!=null&&c.prev>0?c.val/c.prev*c.prevTotal:(TYPES[t].mode==='meter'?c.val*(1+(y0(Y+1)-c.t)/Math.max(c.t-c.cur[0].t,.02*yl(Y))):null);
     if(proj!=null)rows.push(['Hochrechnung '+Y,'≈ '+nf(proj,td)+' '+u]);
     return{rows,note:(comparable(t,Y)?'':'Einen Vorjahresvergleich gibt es hier, wenn in beiden Jahren dieselben Zimmer Werte haben. ')+'Hochrechnung '+(c.prev!=null&&c.prevTotal!=null?'nach dem Verlauf des Vorjahres.':'linear nach Tagen.')};
   }
@@ -209,7 +225,7 @@ function summary(t){
 }
 function costs(){
   const s=summary(type);
-  $('costs').innerHTML='<h3>'+(type==='strom'?'Stromkosten ':TYPES[type].name+' ')+Y+'</h3>'+(s.rows.length?s.rows.map(r=>'<div class="row"><span>'+esc(r[0])+'</span><b'+(r[2]?' class="'+r[2]+'"':'')+'>'+esc(r[1])+'</b></div>').join(''):'')+'<p class="note">'+esc(s.note)+'</p>';
+  $('costs').innerHTML='<h3>'+(type==='strom'?'Stromkosten ':esc(TYPES[type].name)+' ')+Y+'</h3>'+(s.rows.length?s.rows.map(r=>'<div class="row"><span>'+esc(r[0])+'</span><b'+(r[2]?' class="'+r[2]+'"':'')+'>'+esc(r[1])+'</b></div>').join(''):'')+'<p class="note">'+esc(s.note)+'</p>';
 }
 
 function monthSpan(t,yr,m){
@@ -300,6 +316,7 @@ function render(){
   $('ftitle').textContent=T_.form;
   $('fValLab').textContent=(T_.mode==='yearly'?'Wert seit Jahresbeginn':'Zählerstand')+' ('+unitOf(type)+')';
   $('fhint').textContent=T_.hint;$('swapBox').hidden=!T_.swap;
+  $('mEdit').hidden=!OWNID.test(type);$('mEdit').textContent='„'+T_.name+'“ bearbeiten';
   $('ltitle').textContent='Ablesungen '+T_.name;$('banner').hidden=!demo;
   draw();costs();table();renderMonth();
 }
@@ -388,7 +405,7 @@ function loadPDF(){return jsPDFp||(jsPDFp=new Promise((res,rej)=>{const s=docume
 const latin=s=>String(s).replace(/[−–]/g,'-').replace(/≈ ?/g,'ca. ').replace(/·/g,'/').replace(/[  ]/g,' ');
 function chartPNG(){return new Promise((res,rej)=>{
   const W=900,H=420,acc=getComputedStyle(document.documentElement).getPropertyValue('--'+TYPES[type].c);
-  const lightAcc={strom:'#d99a00',heiz:'#e04a1c',kalt:'#1f72c4',warm:'#c4224f'}[TYPES[type].c]||acc;
+  const lightAcc={strom:'#d99a00',heiz:'#e04a1c',kalt:'#1f72c4',warm:'#c4224f',x1:'#2e8b57',x2:'#7a4fc9',x3:'#0f8b94',x4:'#96603a',x5:'#b0419f',x6:'#5b6b82'}[TYPES[type].c]||acc;
   const svg=plot(W,H,{bg:'#ffffff',ink:'#15161a',mute:'#62656d',line:'#e4e5e9',acc:lightAcc},selM);
   const img=new Image();img.onload=()=>{const cv=document.createElement('canvas');cv.width=W*2;cv.height=H*2;const x=cv.getContext('2d');x.scale(2,2);x.drawImage(img,0,0);res(cv.toDataURL('image/png'))};
   img.onerror=rej;img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
@@ -404,7 +421,7 @@ $('pdfBtn').addEventListener('click',async()=>{
     d.setFontSize(10);KEYS.forEach((k,i)=>{const c=total(k),p=c?c.p:null,x=L+(i%2)*90,yy=y+Math.floor(i/2)*12;
       d.setFont('helvetica','bold');d.text(latin(groupName(k)+' '+Y+': '+(c?nf(c.val,TYPES[k].tdec)+' '+unitOf(k):'-')),x,yy);
       d.setFont('helvetica','normal');d.setTextColor(98,101,109);d.text(latin(p!=null?(p>0?'+':'-')+nf(Math.abs(p))+' % zum Vorjahr':'kein Vorjahresvergleich'),x,yy+5);d.setTextColor(21,22,26)});
-    y+=26;d.setFont('helvetica','bold');d.setFontSize(13);d.text(latin(T_.name+': '+viewName()+' ('+Y+' farbig, '+(Y-1)+' grau)'),L,y);y+=3;
+    y+=Math.ceil(KEYS.length/2)*12+2;d.setFont('helvetica','bold');d.setFontSize(13);d.text(latin(T_.name+': '+viewName()+' ('+Y+' farbig, '+(Y-1)+' grau)'),L,y);y+=3;
     d.addImage(png,'PNG',L,y,180,84,undefined,'FAST');y+=90;
     const s=summary(type);d.setFontSize(13);d.text(latin(type==='strom'?'Stromkosten '+Y:'Auswertung '+Y),L,y);y+=6;d.setFontSize(10);
     s.rows.forEach(r=>{d.setFont('helvetica','normal');d.text(latin(r[0]),L,y);d.setFont('helvetica','bold');d.text(latin(r[1]),R,y,{align:'right'});y+=2;line();y+=4.5});
@@ -420,7 +437,7 @@ $('pdfBtn').addEventListener('click',async()=>{
     d.setFont('helvetica','bold');d.setFontSize(13);d.text(latin('Ablesungen '+T_.name),L,y);y+=7;head();
     if(!rows.length)d.text(latin(TYPES[type].all?'Siehe die einzelnen Zimmer.':'Noch keine Ablesungen.'),L,y);
     rows.forEach(r=>{if(y>282){d.addPage();y=20;head()}d.text(latin(r.date),L,y);d.text(latin(r.stand),140,y,{align:'right'});d.text(latin(r.d),R,y,{align:'right'});y+=6});
-    const fn='Zaehlerbuch-'+T_.name.replace(/ /g,'-')+'-'+todayStr()+'.pdf';
+    const fn='Zaehlerbuch-'+T_.name.replace(/[^\wäöüÄÖÜß]+/g,'-')+'-'+todayStr()+'.pdf';
     await dl.save({filename:fn,data:d.output('blob')});
     say('PDF gesichert.',true);
   }catch(e){
@@ -465,9 +482,9 @@ function localLoad(){
 }
 /* Fassung 1 kannte noch keinen Zeitpunkt für die Einstellungen: gespeicherte gelten als alt, aber vorhanden */
 const OLD='2000-01-01T00:00:00.000Z';
-function take(d){entries=clean(d.entries).list;deleted=cleanDel(d.deleted);useSettings(d.settings||{});settingsSaved=isoT(d.settingsSaved)||(d.settings?OLD:'')}
+function take(d){useMeters(cleanMet(d.meters));entries=clean(d.entries).list;deleted=cleanDel(d.deleted);useSettings(d.settings||{});settingsSaved=isoT(d.settingsSaved)||(d.settings?OLD:'')}
 function localSave(){
-  localStorage.setItem(LK,JSON.stringify({entries:own(),settings,settingsSaved,deleted}));changed();
+  localStorage.setItem(LK,JSON.stringify({entries:own(),settings,settingsSaved,deleted,meters}));changed();
   const m=meta();if(!m.dirty){m.dirty=true;setMeta(m)}
   backupState();
 }
@@ -500,12 +517,15 @@ const sayB=(m,ok)=>say(m,ok,'bMsg');
 const validDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&isFinite(day0(s))&&isoD(day0(s))===s;
 const okNum=v=>typeof v==='number'&&isFinite(v)&&v>=0;
 const isoT=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s)?s:'';
-const cleanDel=d=>Object.fromEntries(Object.entries(d&&typeof d==='object'?d:{}).filter(([k,v])=>{const m=/^([a-z]+)-(\d{4}-\d\d-\d\d)(-wechsel)?$/.exec(k);return m&&Object.hasOwn(TYPES,m[1])&&validDay(m[2])&&isoT(v)}));
+const cleanDel=d=>Object.fromEntries(Object.entries(d&&typeof d==='object'?d:{}).filter(([k,v])=>{if(!isoT(v))return false;if(OWNID.test(k))return true;const m=/^([a-z]+)-(\d{4}-\d\d-\d\d)(-wechsel)?$/.exec(k);return m&&(Object.hasOwn(BASE,m[1])||OWNID.test(m[1]))&&validDay(m[2])}));
+const line=(s,n)=>String(s??'').replace(/[\p{C}\s]+/gu,' ').trim().slice(0,n).trim();
+const cleanMet=L=>[...new Map((Array.isArray(L)?L:[]).filter(m=>m&&typeof m==='object'&&OWNID.test(m.id)&&line(m.name,24)&&['meter','yearly','room'].includes(m.kind))
+  .map(m=>[m.id,{id:m.id,name:line(m.name,24),unit:line(m.unit,12),kind:m.kind,color:[1,2,3,4,5,6].includes(m.color)?m.color:1,made:isoT(m.made),saved:isoT(m.saved)}])).values()];
 /* Übernimmt nur, was die App versteht. Die Kennung entsteht immer neu aus Zähler und Datum. */
-function clean(L){
+function clean(L,own=meters){
   const by=new Map();let bad=0;
   for(const e of Array.isArray(L)?L:[]){
-    const T_=e&&Object.hasOwn(TYPES,e.type)?TYPES[e.type]:null;
+    const T_=!e?null:Object.hasOwn(BASE,e.type)?BASE[e.type]:own.some(m=>m.id===e.type)?{swap:true}:null;
     if(!T_||T_.all||!validDay(e.date)||!okNum(e.value)||(e.swap&&!T_.swap)){bad++;continue}
     const r={id:e.type+'-'+e.date+(e.swap?'-wechsel':''),type:e.type,date:e.date,value:e.value};
     if(e.swap){r.swap=true;if(okNum(e.old))r.old=e.old}
@@ -536,24 +556,27 @@ $('bFile').addEventListener('change',async()=>{
   try{
     const d=JSON.parse((await f.text()).replace(/^\ufeff/,''));
     if(!d||d.app!=='zaehlerbuch'||!Array.isArray(d.entries))throw 0;
-    if(d.format>1){sayB('Diese Sicherung stammt aus einer neueren Version der App. Bitte zuerst die App neu öffnen.');return}
-    const c=clean(d.entries);if(!c.list.length){sayB('In dieser Sicherung stehen keine Ablesungen.');return}
-    showAsk({...c,settings:d.settings&&typeof d.settings==='object'?d.settings:null,settingsSaved:d.settingsSaved,deleted:d.deleted,created:typeof d.created==='string'&&validDay(d.created.slice(0,10))?d.created.slice(0,10):null});
+    if(d.format>2){sayB('Diese Sicherung stammt aus einer neueren Version der App. Bitte zuerst die App neu öffnen.');return}
+    const met=cleanMet(d.meters),c=clean(d.entries,met);if(!c.list.length){sayB('In dieser Sicherung stehen keine Ablesungen.');return}
+    showAsk({...c,meters:met,settings:d.settings&&typeof d.settings==='object'?d.settings:null,settingsSaved:d.settingsSaved,deleted:d.deleted,created:typeof d.created==='string'&&validDay(d.created.slice(0,10))?d.created.slice(0,10):null});
     const n=own().length;
-    $('bAskText').textContent='Sicherung'+(incoming.created?' vom '+fmtD(incoming.created):'')+' mit '+c.list.length+' Ablesungen'+(c.bad?' ('+c.bad+' Einträge sind unlesbar und fehlen)':'')+'. '+(n?'Sie ersetzt alles, was jetzt in der App steht ('+n+' Ablesungen und deine Tarife)'+(syncOn()?', auch auf deinen anderen Geräten.':'.'):'Ablesungen und Tarife werden übernommen.');
+    $('bAskText').textContent='Sicherung'+(incoming.created?' vom '+fmtD(incoming.created):'')+' mit '+c.list.length+' Ablesungen'+(c.bad?' ('+c.bad+' Einträge sind unlesbar und fehlen)':'')+'. '+(n?'Sie ersetzt alles, was jetzt in der App steht ('+n+' Ablesungen, deine Tarife'+(meters.length?' und selbst angelegte Zähler':'')+')'+(syncOn()?', auch auf deinen anderen Geräten.':'.'):'Ablesungen und Tarife werden übernommen.');
     $('bAsk').scrollIntoView({block:'center'});
   }catch(e){sayB('Das ist keine Sicherung aus dem Zählerbuch.');$('bCard').scrollIntoView({block:'center'})}
 });
 $('bNo').addEventListener('click',()=>showAsk(null));
 /* Ersetzt den ganzen Bestand. Mit Abgleich gilt das als neueste Änderung und damit überall, sonst bleiben die alten Zeitpunkte und ein späterer Abgleich führt zusammen. */
 function replaceAll(d){
-  let list=clean(d.entries).list,del=cleanDel(d.deleted),at=isoT(d.settingsSaved)||OLD;const set=setOf(d.settings);
+  let met=cleanMet(d.meters),list=clean(d.entries,met).list,del=cleanDel(d.deleted),at=isoT(d.settingsSaved)||OLD;const set=setOf(d.settings);
   if(syncOn()){
     const now=new Date().toISOString(),cur=new Map(own().map(e=>[e.id,e])),ids=new Set(list.map(e=>e.id)),val=e=>JSON.stringify([e.value,!!e.swap,e.old??null]);
     list=list.map(e=>{const c=cur.get(e.id);return c&&val(c)===val(e)?c:{...e,saved:now}});
     del={...deleted};for(const id of cur.keys())if(!ids.has(id))del[id]=now;for(const id of ids)delete del[id];at=now;
+    const have=new Map(meters.map(m=>[m.id,m])),keep=new Set(met.map(m=>m.id));
+    met=met.map(m=>{const c=have.get(m.id);return c&&metVal(c)===metVal(m)?c:{...m,saved:now}});
+    for(const id of have.keys())if(!keep.has(id))del[id]=now;for(const id of keep)delete del[id];
   }
-  localStorage.setItem(LK,JSON.stringify({entries:list,settings:set,settingsSaved:at,deleted:del}));changed();
+  localStorage.setItem(LK,JSON.stringify({entries:list,settings:set,settingsSaved:at,deleted:del,meters:met}));changed();
 }
 function reloadAll(){localLoad();Y=NOWY;selM=null;picked=false;showSettings();applyEntries(entries);backupState()}
 $('bYes').addEventListener('click',()=>{
@@ -561,7 +584,7 @@ $('bYes').addEventListener('click',()=>{
   const before=localStorage.getItem(LK),had=own().length,m=meta(),old=settings;
   try{
     if(had&&before)localStorage.setItem(UK,JSON.stringify({state:before,meta:m}));
-    replaceAll({entries:x.list,settings:x.settings||settings,settingsSaved:x.settings?x.settingsSaved:settingsSaved,deleted:x.deleted});
+    replaceAll({entries:x.list,meters:x.meters,settings:x.settings||settings,settingsSaved:x.settings?x.settingsSaved:settingsSaved,deleted:x.deleted});
   }catch(e){settings=old;sayB('Einlesen hat nicht geklappt. Deine bisherigen Werte sind unverändert.');return}
   setMeta({last:x.created||todayStr(),dirty:x.bad>0});showAsk(null);reloadAll();
   sayB(x.list.length+' Ablesungen eingelesen.',true);
@@ -588,17 +611,22 @@ const token=()=>{const g=gGet();return g.token&&g.exp>Date.now()+60000?g.token:n
 let rev=0,syncing=false,syncErr='',syncTimer=null;
 
 const setOf=d=>{const o=settings;useSettings(d&&typeof d==='object'?d:{});const r=settings;settings=o;return{unit:String(r.unit).slice(0,12),tariffs:r.tariffs}};
-const stateOf=d=>({list:clean(d.entries).list,del:cleanDel(d.deleted),set:setOf(d.settings),setAt:isoT(d.settingsSaved)});
-const localState=()=>({list:own(),del:deleted,set:settings,setAt:settingsSaved});
-const canon=s=>JSON.stringify([s.list.map(e=>[e.id,e.value,e.swap?1:0,e.old??null,e.saved||'']).sort((a,b)=>a[0]<b[0]?-1:1),Object.entries(s.del).sort((a,b)=>a[0]<b[0]?-1:1),s.setAt?[s.set.unit,s.set.tariffs.map(x=>[x.from,x.price,x.base,x.ab]),s.setAt]:null]);
-const fileOf=s=>JSON.stringify({app:'zaehlerbuch',format:1,created:new Date().toISOString(),entries:s.list,settings:s.set,settingsSaved:s.setAt,deleted:s.del},null,1);
+const metVal=m=>JSON.stringify([m.name,m.unit,m.kind,m.color,m.made]);
+const stateOf=d=>({met:cleanMet(d.meters),list:clean(d.entries,cleanMet(d.meters)).list,del:cleanDel(d.deleted),set:setOf(d.settings),setAt:isoT(d.settingsSaved)});
+const localState=()=>({met:meters,list:own(),del:deleted,set:settings,setAt:settingsSaved});
+const canon=s=>JSON.stringify([s.list.map(e=>[e.id,e.value,e.swap?1:0,e.old??null,e.saved||'']).sort((a,b)=>a[0]<b[0]?-1:1),Object.entries(s.del).sort((a,b)=>a[0]<b[0]?-1:1),s.setAt?[s.set.unit,s.set.tariffs.map(x=>[x.from,x.price,x.base,x.ab]),s.setAt]:null,s.met.map(m=>[m.id,metVal(m),m.saved]).sort((a,b)=>a[0]<b[0]?-1:1)]);
+/* Format 2 nur, sobald es eigene Zähler gibt: ältere Fassungen würden sie sonst beim Hochladen weglassen */
+const fileOf=s=>JSON.stringify({app:'zaehlerbuch',format:s.met.length||Object.keys(s.del).some(k=>k[0]==='z')?2:1,created:new Date().toISOString(),entries:s.list,settings:s.set,settingsSaved:s.setAt,deleted:s.del,meters:s.met},null,1);
 function merge(a,b){
   const E=new Map(),D={...a.del};
   for(const[k,v]of Object.entries(b.del))if(!(D[k]>=v))D[k]=v;
   for(const e of[...a.list,...b.list]){const o=E.get(e.id),x=e.saved||'',y=o&&(o.saved||'');if(!o||x>y||(x===y&&JSON.stringify([e.value,e.old])>JSON.stringify([o.value,o.old])))E.set(e.id,e)}
   for(const[k,v]of Object.entries(D))if(E.has(k)){if((E.get(k).saved||'')>v)delete D[k];else E.delete(k)}
+  const mm=new Map();
+  for(const m of[...a.met,...b.met]){const o=mm.get(m.id);if(!o||m.saved>o.saved||(m.saved===o.saved&&metVal(m)>metVal(o)))mm.set(m.id,m)}
+  for(const m of[...mm.values()])if(D[m.id]){if(m.saved>D[m.id])delete D[m.id];else mm.delete(m.id)}
   const s=b.setAt&&b.setAt>=a.setAt?b:a;
-  return{list:[...E.values()],del:D,set:s.set,setAt:s.setAt};
+  return{met:[...mm.values()],list:[...E.values()].filter(e=>BASE[e.type]||mm.has(e.type)),del:D,set:s.set,setAt:s.setAt};
 }
 
 async function gFetch(url,opt={}){
@@ -622,18 +650,18 @@ async function syncNow(){
     for(const f of files){
       let d=null;try{d=JSON.parse(await(await gFetch(GAPI+'drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media')).text())}catch(e){if(e&&(e.auth||e.text||e instanceof TypeError))throw e}
       if(!d||d.app!=='zaehlerbuch'||!Array.isArray(d.entries))throw{text:'Die Datei „'+DFILE+'“ in Google Drive ist unlesbar. Ich lasse sie unverändert.'};
-      if(d.format>1)throw{text:'Ein anderes Gerät nutzt eine neuere Fassung. Bitte die App schließen und neu öffnen.'};
+      if(d.format>2)throw{text:'Ein anderes Gerät nutzt eine neuere Fassung. Bitte die App schließen und neu öffnen.'};
       remotes.push(stateOf(d));
     }
     /* Ab hier ohne Pause bis zum Speichern, damit keine Eingabe dazwischen verloren geht */
     const L=localState(),M=remotes.reduce(merge,L),before=canon(L),after=canon(M);
     if(after!==before){
-      localStorage.setItem(LK,JSON.stringify({entries:M.list,settings:M.set,settingsSaved:M.setAt,deleted:M.del}));
+      localStorage.setItem(LK,JSON.stringify({entries:M.list,settings:M.set,settingsSaved:M.setAt,deleted:M.del,meters:M.met}));
       const newSet=JSON.stringify(M.set)!==JSON.stringify(settings);
-      deleted=M.del;settings=M.set;settingsSaved=M.setAt;if(newSet)showSettings();applyEntries(M.list);
+      deleted=M.del;useMeters(M.met);settings=M.set;settingsSaved=M.setAt;if(newSet)showSettings();applyEntries(M.list);
     }
     const sent=rev;
-    if((!remotes.length&&(M.list.length||M.setAt))||(remotes.length&&canon(remotes[0])!==after)){
+    if((!remotes.length&&(M.list.length||M.setAt||M.met.length))||(remotes.length&&canon(remotes[0])!==after)){
       const body=fileOf(M);
       if(files.length)await gFetch(GAPI+'upload/drive/v3/files/'+encodeURIComponent(files[0].id)+'?uploadType=media&fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
       else{const f=new FormData();f.append('metadata',new Blob([JSON.stringify({name:DFILE,mimeType:'application/json'})],{type:'application/json'}));f.append('file',new Blob([body],{type:'application/json'}));
@@ -663,7 +691,7 @@ function backFromGoogle(){
     gSet({on:true,token:h.get('access_token'),exp:Date.now()+(+h.get('expires_in')||3600)*1000,...(g.on?{}:{open:true})})}
   else if(!/^(interaction|login|consent|account_selection)_required$/.test(h.get('error')))syncErr='Die Google-Anmeldung wurde abgebrochen.';
 }
-const typing=()=>!!incoming||!$('shareBar').hidden||['fVal','wDate','wOld','gFrom','gPrice','gBase','gAb'].some(k=>$(k).value);
+const typing=()=>!!incoming||!$('shareBar').hidden||!$('mBox').hidden||['fVal','wDate','wOld','gFrom','gPrice','gBase','gAb'].some(k=>$(k).value);
 /* Google-Anmeldungen gelten eine Stunde. Danach im Hintergrund erneuern: höchstens alle 30 Minuten, nie während einer Eingabe, und nur wenn Google erreichbar ist (sonst stünde man im Keller vor einer Fehlerseite). */
 async function wake(){
   if(!syncOn())return;if(token())return syncNow();
@@ -687,6 +715,45 @@ $('gCid').addEventListener('input',()=>{gSet({cid:cidOf($('gCid').value)});$('gG
 $('gGo').addEventListener('click',()=>{syncErr='';if(syncOn()&&token())syncNow();else if(!navigator.onLine){syncErr='Du bist gerade offline.';syncState()}else login(false)});
 $('gOff').addEventListener('click',()=>{const b=$('gOff');if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Wirklich trennen?';return}
   b.classList.remove('arm');b.textContent='Trennen';clearTimeout(syncTimer);syncErr='';localStorage.setItem(GK,JSON.stringify({cid:gGet().cid}));syncState()});
+
+/* ---------- Eigene Zähler ---------- */
+let editing=null;
+const sayM=(m,ok)=>say(m,ok,'mMsg');
+const mKind=()=>{const k=$('mKind').value;$('mUnitBox').hidden=k==='room';$('mNameLab').textContent=k==='room'?'Zimmer':'Name';$('mName').placeholder=k==='room'?'z. B. Badezimmer':'z. B. Gas'};
+const readsOf=id=>own().filter(e=>e.type===id).length;
+function openMeter(m){
+  editing=m?m.id:null;$('mTitle').textContent=m?'Zähler bearbeiten':'Neuer Zähler';$('mName').value=m?m.name:'';$('mUnit').value=m?m.unit:'';$('mKind').value=m?m.kind:'meter';
+  $('mKind').disabled=!!m&&readsOf(m.id)>0;$('mDel').hidden=!m;$('mDel').classList.remove('arm');$('mDel').textContent='Zähler löschen';
+  mKind();sayM('');$('mBox').hidden=false;$('mBox').scrollIntoView({block:'center'});$('mName').focus({preventScroll:true});
+}
+$('mAdd').addEventListener('click',()=>openMeter(null));
+$('mEdit').addEventListener('click',()=>openMeter(meters.find(m=>m.id===type)));
+$('mKind').addEventListener('change',mKind);
+$('mNo').addEventListener('click',()=>{$('mBox').hidden=true});
+$('mForm').addEventListener('submit',ev=>{
+  ev.preventDefault();
+  const name=line($('mName').value,24),kind=$('mKind').value,raw=line($('mUnit').value,12),unit=kind==='room'?'':raw.replace(/^(m3|qm|cbm|kubikmeter)$/i,'m³').replace(/^kwh$/i,'kWh'),low=s=>s.toLowerCase();
+  if(!name)return sayM(kind==='room'?'Bitte das Zimmer eintragen.':'Bitte einen Namen eintragen.');
+  if(kind!=='room'&&!unit)return sayM('Bitte eine Einheit eintragen, z. B. kWh oder m³.');
+  const taken=kind==='room'?ROOMS.heizung.filter(r=>r[0]!==editing).map(r=>r[1]):KEYS.filter(k=>k!==editing).map(groupName);
+  if(taken.some(x=>low(x)===low(name)))return sayM('„'+name+'“ gibt es schon.');
+  const old=meters,cur=meters.find(m=>m.id===editing),now=new Date().toISOString();
+  const used=meters.filter(m=>m.kind!=='room').map(m=>m.color),color=cur?cur.color:[1,2,3,4,5,6].find(c=>!used.includes(c))||used.length%6+1;
+  const id=cur?cur.id:'z'+Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>String.fromCharCode(97+b%26)).join('');
+  useMeters(meters.filter(m=>m.id!==id).concat([{id,name,unit,kind,color,made:cur?cur.made:now,saved:now}]));
+  try{localSave()}catch(e){useMeters(old);return sayM('Speichern hat nicht geklappt. Bitte noch einmal versuchen.')}
+  $('mBox').hidden=true;type=id;picked=false;selM=null;render();
+  say(cur?'Änderung gespeichert.':'„'+TYPES[id].name+'“ ist angelegt. Trag hier den ersten Stand ein.',true);
+  if(!cur){$('form').scrollIntoView({block:'center'});$('fVal').focus({preventScroll:true})}
+});
+$('mDel').addEventListener('click',()=>{
+  const b=$('mDel'),id=editing,n=readsOf(id);
+  if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent=n?'Wirklich? '+n+(n===1?' Ablesung geht':' Ablesungen gehen')+' verloren':'Wirklich löschen?';return}
+  const oldM=meters,oldE=entries,oldD={...deleted},name=TYPES[id]?TYPES[id].name:'';
+  deleted[id]=new Date().toISOString();entries=entries.filter(e=>e.type!==id);useMeters(meters.filter(m=>m.id!==id));
+  try{localSave()}catch(e){deleted=oldD;entries=oldE;useMeters(oldM);return sayM('Löschen hat nicht geklappt.')}
+  $('mBox').hidden=true;picked=false;applyEntries(entries);say('„'+name+'“ ist gelöscht.',true);
+});
 
 /* ---------- Start ---------- */
 backFromGoogle();
